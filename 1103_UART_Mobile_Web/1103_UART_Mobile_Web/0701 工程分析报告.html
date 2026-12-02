@@ -1,0 +1,377 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>0701 DSGLCD 工程分析｜FSMC 双 Bank 驱动 ILI9341 与数码管</title>
+<style>
+  :root{
+    --ink:#10243b; --ink2:#41546b; --ink3:#6b7c90;
+    --line:#dee5ee; --bg:#f5f7fa; --card:#ffffff;
+    --blue:#1b5e9e; --blue-l:#eaf2fa; --blue-d:#0d3a66;
+    --amber:#a96308; --amber-l:#fdf3e2;
+    --red:#a02b2b; --red-l:#fbeceb;
+    --green:#1f6b4a; --green-l:#e9f4ef;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);
+    font:15px/1.75 "PingFang SC","Hiragino Sans GB","Microsoft YaHei",system-ui,-apple-system,sans-serif;
+    -webkit-font-smoothing:antialiased}
+  .wrap{max-width:1080px;margin:0 auto;padding:0 20px 64px}
+  header{background:linear-gradient(135deg,#0d3a66,#1b5e9e);color:#fff;padding:34px 0 28px;margin-bottom:26px}
+  header .wrap{padding-bottom:0}
+  .kicker{font-size:12.5px;letter-spacing:2px;color:#a9cbec;margin-bottom:8px}
+  h1{margin:0 0 10px;font-size:27px;line-height:1.35;font-weight:700}
+  .sub{margin:0;color:#d5e6f6;font-size:14.5px;max-width:820px}
+  .metrics{display:flex;flex-wrap:wrap;gap:10px;margin-top:22px}
+  .metric{background:rgba(255,255,255,.11);border:1px solid rgba(255,255,255,.22);
+    border-radius:8px;padding:8px 14px;min-width:132px;color:#fff}
+  .metric b{display:block;font-size:17px;font-weight:700;letter-spacing:.2px}
+  .metric span{font-size:12px;color:#c3dbf0}
+  h2{font-size:19px;margin:38px 0 6px;padding-left:11px;border-left:4px solid var(--blue);line-height:1.4}
+  h2 .n{color:var(--ink3);font-size:13px;font-weight:600;margin-left:8px;vertical-align:2px}
+  .lead{color:var(--ink2);margin:0 0 16px;font-size:14.5px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:18px 20px;margin:14px 0}
+  table{width:100%;border-collapse:collapse;font-size:13.5px}
+  th,td{text-align:left;padding:9px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+  th{background:#f0f4f9;font-weight:600;color:var(--ink2);font-size:13px;white-space:nowrap}
+  tr:last-child td{border-bottom:0}
+  code{font-family:ui-monospace,"SF Mono",Menlo,Consolas,monospace;font-size:12.5px;
+    background:#eff3f8;padding:1px 5px;border-radius:4px;color:#183a5c}
+  .tag{display:inline-block;font-size:11.5px;font-weight:700;padding:1px 7px;border-radius:4px;
+    white-space:nowrap;letter-spacing:.3px}
+  .p0{background:var(--red-l);color:var(--red)}
+  .p1{background:var(--amber-l);color:var(--amber)}
+  .p2{background:#eef1f6;color:var(--ink3)}
+  .ok{background:var(--green-l);color:var(--green)}
+  .grid2{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+  @media (max-width:760px){.grid2{grid-template-columns:1fr}}
+  .stepbar{display:flex;flex-wrap:wrap;gap:8px;margin:6px 0 0}
+  .step{flex:1 1 148px;min-width:148px;background:#fff;border:1px solid var(--line);
+    border-radius:8px;padding:10px 12px;position:relative}
+  .step i{display:inline-block;font-style:normal;font-size:11px;font-weight:700;color:#fff;
+    background:var(--blue);border-radius:3px;padding:1px 6px;margin-bottom:5px}
+  .step b{display:block;font-size:13px;margin-bottom:3px}
+  .step small{display:block;color:var(--ink3);font-size:12px;line-height:1.55}
+  .bitrow{display:flex;gap:3px;margin:6px 0 2px;font-family:ui-monospace,Menlo,monospace}
+  .bit{width:26px;height:26px;line-height:26px;text-align:center;font-size:12.5px;
+    border:1px solid var(--line);border-radius:4px;background:#fff;color:var(--ink3)}
+  .bit.on{background:var(--blue);border-color:var(--blue);color:#fff;font-weight:700}
+  .bit.lbl{width:44px;border:0;background:none;font-size:11.5px;color:var(--ink3)}
+  .addrbox{border:1px solid var(--line);border-radius:8px;padding:12px 14px;background:#fbfcfe}
+  .addrbox h4{margin:0 0 4px;font-size:13.5px}
+  .addrbox p{margin:0;font-size:12.5px;color:var(--ink3)}
+  .screen{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:18px;align-items:start}
+  @media (max-width:820px){.screen{grid-template-columns:1fr}}
+  .screen img{width:100%;image-rendering:pixelated;border:1px solid #c9d3df;border-radius:6px;display:block}
+  .cap{font-size:12px;color:var(--ink3);margin-top:7px;line-height:1.6}
+  ul{margin:8px 0 0;padding-left:20px}
+  li{margin:5px 0;color:var(--ink2)}
+  .note{background:var(--blue-l);border-left:3px solid var(--blue);border-radius:0 6px 6px 0;
+    padding:11px 14px;font-size:13.5px;color:var(--ink2);margin:14px 0}
+  .warn{background:var(--red-l);border-left:3px solid var(--red);border-radius:0 6px 6px 0;
+    padding:11px 14px;font-size:13.5px;color:#6b2020;margin:14px 0}
+  .foot{margin-top:34px;padding-top:16px;border-top:1px solid var(--line);font-size:12.5px;color:var(--ink3)}
+  .kv{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:13px;color:var(--ink2)}
+</style>
+</head>
+<body>
+<header>
+  <div class="wrap">
+    <div class="kicker">嵌入式系统 · 第 07 章 · 工程 0701</div>
+    <h1>0701 DSGLCD：一条 FSMC 总线，两类外设，两套显示原语</h1>
+    <p class="sub">工程把 STM32F407 的 FSMC 拆成两个 NOR/SRAM Bank：NE4 驱动 320×240 的 ILI9341（用 A6 当命令/数据选择线），NE3 驱动 6 位动态扫描数码管。屏上是一页静态信息，数码管循环演示「012345 → 全灭 → 电话号码滚动」。</p>
+    <div class="metrics">
+      <div class="metric"><b>168 MHz</b><span>HSE 8M × PLL，HCLK 5.95 ns/周期</span></div>
+      <div class="metric"><b>2 个 Bank</b><span>NE3 0x68000000 / NE4 0x6C000000</span></div>
+      <div class="metric"><b>21 根</b><span>FSMC 引脚，D0–D15 两外设共用</span></div>
+      <div class="metric"><b>14.6 KB</b><span>点阵字库常量（Flash 占 2.9%）</span></div>
+    </div>
+  </div>
+</header>
+
+<div class="wrap">
+
+<h2>01<span class="n">工程定位</span></h2>
+<p class="lead">这是一份 CubeMX 生成 + Keil 手工加固的 HAL 库例程，不是裸机寄存器工程。它的教学价值集中在「地址即命令」这一层：CPU 对某个地址写一次 16 位数据，硬件就完成一次液晶写入或一次数码管锁存，中间没有任何 GPIO 翻转代码。</p>
+
+<div class="card">
+<table>
+  <tr><th>文件</th><th>来源</th><th>职责</th><th>本工程实际内容</th></tr>
+  <tr><td><code>main.c</code></td><td>CubeMX + 手写</td><td>业务主流程</td><td>24 句 LCD 显示 + 两段数码管循环（含 <code>DsgShowNum</code> / <code>DsgShowTime</code>）</td></tr>
+  <tr><td><code>fsmc.c</code></td><td>CubeMX</td><td>总线配置</td><td>Bank3、Bank4 各一套读写时序；21 个引脚 AF12；两个句柄共用一个时钟初始化守卫</td></tr>
+  <tr><td><code>lcd.c / lcd.h</code></td><td>移植自正点原子</td><td>LCD 驱动</td><td>地址结构体、23 条初始化命令、画点/画线/字符/汉字/图片原语</td></tr>
+  <tr><td><code>lcdfont.h</code></td><td>定制字库</td><td>点阵数据</td><td>4 套 ASCII（95 条）+ 4 套汉字（1/1/7/8 字），共 14,918 字节</td></tr>
+  <tr><td><code>gpio.c</code></td><td>CubeMX</td><td>端口时钟</td><td>只开了 7 个端口时钟，无引脚配置（全部引脚都在 FSMC 的 MspInit 里配）</td></tr>
+  <tr><td><code>Template.ioc / .uvprojx</code></td><td>CubeMX / Keil</td><td>工程描述</td><td>F407ZET6、LQFP144、IRAM 112+16 KB、IROM 512 KB、输出 HEX 开</td></tr>
+</table>
+</div>
+
+<h2>02<span class="n">总线拓扑</span></h2>
+<p class="lead">两个外设共享同一组 16 位数据线和 NOE/NWE，靠片选 NE3/NE4 分时占用。这是 FSMC 最典型的用法：外设增多只增加片选和地址线，不占用 GPIO 模拟时序。</p>
+
+<svg viewBox="0 0 900 478" width="100%" role="img" aria-label="FSMC 双 Bank 拓扑图" style="display:block">
+  <defs>
+    <marker id="ar" markerWidth="9" markerHeight="9" refX="7" refY="3.5" orient="auto">
+      <path d="M0,0 L7,3.5 L0,7 Z" fill="#1b5e9e"/>
+    </marker>
+  </defs>
+  <rect x="14" y="176" width="152" height="96" rx="8" fill="#eaf2fa" stroke="#1b5e9e"/>
+  <text x="90" y="203" text-anchor="middle" font-size="13.5" font-weight="700" fill="#0d3a66">Cortex-M4F</text>
+  <text x="90" y="225" text-anchor="middle" font-size="12.5" fill="#1b5e9e">168 MHz</text>
+  <text x="90" y="248" text-anchor="middle" font-size="12" fill="#41546b">FLASH 512K / SRAM 128K</text>
+
+  <line x1="166" y1="224" x2="206" y2="224" stroke="#1b5e9e" stroke-width="1.6" marker-end="url(#ar)"/>
+
+  <rect x="210" y="76" width="222" height="300" rx="10" fill="#fff" stroke="#1b5e9e" stroke-width="1.4"/>
+  <text x="321" y="103" text-anchor="middle" font-size="14" font-weight="700" fill="#0d3a66">FSMC 控制器</text>
+  <text x="321" y="126" text-anchor="middle" font-size="12" fill="#41546b">NOR/SRAM 模式 · 16 位</text>
+  <line x1="228" y1="142" x2="402" y2="142" stroke="#dee5ee"/>
+  <text x="231" y="166" font-size="12.5" fill="#1b5e9e" font-weight="700">读时序</text>
+  <text x="231" y="186" font-size="12" fill="#41546b">ADDSET 0 + DATAST 15</text>
+  <text x="231" y="205" font-size="11.5" fill="#6b7c90">≈ 89 ns</text>
+  <text x="231" y="235" font-size="12.5" fill="#1b5e9e" font-weight="700">写时序</text>
+  <text x="231" y="255" font-size="12" fill="#41546b">ADDSET 9 + DATAST 8</text>
+  <text x="231" y="274" font-size="11.5" fill="#6b7c90">≈ 101 ns</text>
+  <line x1="228" y1="296" x2="402" y2="296" stroke="#dee5ee"/>
+  <text x="231" y="320" font-size="12" fill="#41546b">HCLK 分频：不分频</text>
+  <text x="231" y="340" font-size="12" fill="#41546b">扩展模式：读/写分开配置</text>
+  <text x="231" y="360" font-size="12" fill="#41546b">等待信号：关闭</text>
+
+  <path d="M432,224 L468,224 L468,136 L496,136" fill="none" stroke="#1b5e9e" stroke-width="1.6" marker-end="url(#ar)"/>
+  <path d="M432,224 L468,224 L468,338 L496,338" fill="none" stroke="#1b5e9e" stroke-width="1.6" marker-end="url(#ar)"/>
+
+  <rect x="496" y="102" width="384" height="30" rx="6" fill="#f0f4f9" stroke="#dee5ee"/>
+  <text x="510" y="122" font-size="12.5" fill="#0d3a66">Bank1 · NE3 ｜ 基址 0x68000000 ｜ 片选 PG10</text>
+
+  <rect x="496" y="142" width="384" height="94" rx="8" fill="#fff" stroke="#1b5e9e"/>
+  <text x="512" y="166" font-size="13.5" font-weight="700" fill="#0d3a66">6 位共阳数码管</text>
+  <text x="512" y="189" font-size="12" fill="#41546b">一次 16 位写：高字节位选、低字节段码</text>
+  <text x="512" y="210" font-size="12" fill="#41546b">地址不参与译码 → 只有一根「数据口」</text>
+  <text x="512" y="225" font-size="11.5" fill="#6b7c90">写 *(u16*)0x68000000 即完成一次锁存</text>
+
+  <rect x="496" y="304" width="384" height="30" rx="6" fill="#f0f4f9" stroke="#dee5ee"/>
+  <text x="510" y="324" font-size="12.5" fill="#0d3a66">Bank1 · NE4 ｜ 基址 0x6C000000 ｜ 片选 PG12</text>
+
+  <rect x="496" y="344" width="384" height="94" rx="8" fill="#fff" stroke="#1b5e9e"/>
+  <text x="512" y="368" font-size="13.5" font-weight="700" fill="#0d3a66">ILI9341 · 320×240 · RGB565</text>
+  <text x="512" y="391" font-size="12" fill="#41546b">RS = PF12 = FSMC_A6　（命令 / 数据）</text>
+  <text x="512" y="412" font-size="12" fill="#41546b">NOE = PD4　　　　NWE = PD5</text>
+  <text x="512" y="427" font-size="11.5" fill="#6b7c90">屏幕内建 GRAM 153,600 字节</text>
+
+  <line x1="90" y1="418" x2="840" y2="418" stroke="#1b5e9e" stroke-width="2.6" stroke-opacity=".35"/>
+  <text x="90" y="452" font-size="12" fill="#41546b">D0–D15 共用：PD14 PD15 PD0 PD1 ／ PE7–PE15 ／ PD8 PD9 PD10　＋ NOE·NWE ＋ NE3·NE4 ＋ A6 ＝ 21 根</text>
+</svg>
+<div class="cap">数字来自 <code>fsmc.c</code> 与 <code>Template.ioc</code> 的 FSMC_* 参数，周期按 HCLK 168 MHz 换算（1 周期 5.95 ns）。</div>
+
+<h2>03<span class="n">A6 的魔术：为什么基址是 0x6C00007E</span></h2>
+<p class="lead">全工程最容易被移植错、也最值得讲的地方。ILI9341 只需要一根 A6 区分「写命令」与「写数据」，但结构体两个成员不可能手工挑地址，于是靠一次 2 字节偏移的进位把 A6 翻上去。</p>
+
+<div class="grid2">
+  <div class="addrbox">
+    <h4>① <code>LCD-&gt;LCD_REG</code> → 0x6C00007E</h4>
+    <p>A6 = 0 → 屏幕当作「命令」接收</p>
+    <div class="bitrow">
+      <span class="bit lbl">bit7</span><span class="bit">0</span>
+      <span class="bit">1</span><span class="bit">1</span><span class="bit">1</span>
+      <span class="bit">1</span><span class="bit">1</span><span class="bit">1</span><span class="bit">0</span>
+    </div>
+    <p style="margin-top:6px">0x7E = 0111 1110</p>
+  </div>
+  <div class="addrbox">
+    <h4>② <code>LCD-&gt;LCD_RAM</code> → 0x6C000080</h4>
+    <p>A6 = 1 → 屏幕当作「数据」接收</p>
+    <div class="bitrow">
+      <span class="bit lbl">bit7</span><span class="bit on">1</span>
+      <span class="bit">0</span><span class="bit">0</span><span class="bit">0</span>
+      <span class="bit">0</span><span class="bit">0</span><span class="bit">0</span><span class="bit">0</span>
+    </div>
+    <p style="margin-top:6px">+2 字节 → 0x80 = 1000 0000</p>
+  </div>
+</div>
+
+<div class="card" style="margin-top:14px">
+  <table>
+    <tr><th>关键前提</th><th>含义</th></tr>
+    <tr><td>结构体成员相邻 2 字节</td><td><code>vu16 LCD_REG; vu16 LCD_RAM;</code>，RAM 的地址天然是 REG+2</td></tr>
+    <tr><td>16 位总线内部左移一位</td><td>FSMC_A[n] 对应 HADDR[n+1]，所以 A6 由 HADDR[7]（即 <code>0x80</code>）驱动</td></tr>
+    <tr><td>低 6 位填满 <code>0x7E</code></td><td>让 <code>0x7E + 2</code> 必然进位成 <code>0x80</code>，bit7 由 0 翻 1 —— 无需任何位运算</td></tr>
+  </table>
+</div>
+
+<div class="warn">
+  <b>移植陷阱：</b>网上常见的写法是 <code>#define LCD_BASE 0x6C000000 | 0x000007FE</code>，那套取值的进位落在 HADDR[11]（A10），适用于 RS 接 A10 的板子。本板 RS 接 A6，若照抄 0x7FE，A6 永远是 0 —— 所有写都变成命令，屏幕保持白屏。反过来，把 0x7E 抄到 A10 板上也是同样结果。判据只有一条：<b>看原理图 RS 接的是哪根 A 线</b>。
+</div>
+
+<h2>04<span class="n">上电到出画面</span></h2>
+<p class="lead">CubeMX 生成的四段初始化 + 一次手工 <code>LCD_Init</code>，顺序耦合很紧：FSMC 必须在 LCD 初始化之前就绪，否则读 ID 会拿到 0x0000。</p>
+
+<div class="stepbar">
+  <div class="step"><i>01</i><b>HAL_Init</b><small>SysTick 1 ms，中断优先级组 4，供 HAL_Delay 使用</small></div>
+  <div class="step"><i>02</i><b>SystemClock_Config</b><small>HSE 8 M → PLL（M=4 N=168 P=2）→ 168 MHz，Flash 5 等待</small></div>
+  <div class="step"><i>03</i><b>MX_GPIO_Init</b><small>只开 7 个端口时钟，不配引脚</small></div>
+  <div class="step"><i>04</i><b>MX_FSMC_Init</b><small>Bank3 时序 → Bank4 时序；首次进 MspInit 配 21 脚为 AF12</small></div>
+  <div class="step"><i>05</i><b>LCD_Init</b><small>延时 50 ms → 定方向 320×240 → 读 0xD3 得 <b>0x9341</b></small></div>
+  <div class="step"><i>06</i><b>写 23 条命令</small></b><small>电源 / VCOM / MADCTL 0x68 / 像素格式 0x55 / 伽马</small></div>
+  <div class="step"><i>07</i><b>0x11 + 120 ms + 0x29</b><small>退出睡眠、开显示；背光未受控（PB15 被注释）</small></div>
+  <div class="step"><i>08</i><b>刷静态页</b><small>清屏 76,800 像素 → 5 行蓝底 → 12 段文字混排</small></div>
+</div>
+
+<div class="note">
+  读 ID 四步是 <code>dummy / 0x00 / 0x93 / 0x41</code> 拼成 0x9341 —— 这个结果被存进 <code>lcddev.id</code> 却从未用于分支判断，属于「探测了但没使用」。它真正的价值是：ID 能读对，说明 RS 线（A6）与读写时序都对，可作为排障第一站。
+</div>
+
+<h2>05<span class="n">主循环节拍</span></h2>
+<p class="lead">数码管不是定时器中断驱动，而是靠空循环 <code>for(i=0;i&lt;2000;i++);</code> 拖住每一位的点亮时间，形成 1/6 占空比的动态扫描。亮度与节拍完全由编译器优化等级决定。</p>
+
+<div class="card">
+<table>
+  <tr><th>阶段</th><th>动作</th><th>循环量</th><th>估算耗时</th></tr>
+  <tr><td>A · ×3 轮</td><td>6 位依次显示 <b>012345</b>（每位 2,000 次空循环），随后写 <code>0xFFFF</code> 全灭</td><td>2,500 × 6 × 2,000 ≈ 3.0×10⁷ 次迭代</td><td>约 0.4 – 0.7 s／轮，另加 <code>HAL_Delay(1000)</code></td></tr>
+  <tr><td>B · ×16 帧</td><td>6 位窗口在 <code>":::::13913238421::::::"</code> 上滑动，<code>':'</code> 段码为 0xFF（灭）</td><td>16 × 2,000 帧 × 6 × 2,000 ≈ 3.8×10⁸ 次迭代</td><td>约 4.6 – 9.1 s</td></tr>
+  <tr><td>C · 回跳</td><td>16 帧走完返回 A 段，形成无限循环</td><td>—</td><td>单次全循环约 10 – 15 s</td></tr>
+</table>
+</div>
+<div class="cap">耗时为量级估算：按每次空循环迭代 2–4 个 CPU 周期、HCLK 168 MHz 推算。真实值取决于 Keil 的优化等级与总线等待，需秒表或示波器实测。</div>
+
+<h2>06<span class="n">屏幕内容还原</span></h2>
+<p class="lead">按 <code>lcdfont.h</code> 的点阵数据与 <code>lcd.c</code> 的位展开规则，把 <code>main.c</code> 的 12 次调用在同一块 320×240 画布上重演，得到如下结果——它同时也验证了字模方向与绘制函数是否匹配。</p>
+
+<div class="screen">
+  <div>
+    <img src="data:image/png;base64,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" alt="按字库与绘制函数还原的 320×240 屏幕内容">
+    <div class="cap">程序化还原（非实机照片）。上半区白底蓝字为 24 号 ASCII，蓝色条带上是 32 号汉字「星火嵌入式开发板」，黄字行为 24 号汉字 + ASCII 混排。</div>
+  </div>
+  <div>
+    <table>
+      <tr><th>字号</th><th>ASCII 表</th><th>汉字数</th><th>收录内容</th></tr>
+      <tr><td>12</td><td>ascii_1206（95×12 B）</td><td>1</td><td>中</td></tr>
+      <tr><td>16</td><td>ascii_1608（95×16 B）</td><td>1</td><td>中</td></tr>
+      <tr><td>24</td><td>ascii_2412（95×48 B）</td><td>7</td><td>版 本 设 计 黄 克 亚</td></tr>
+      <tr><td>32</td><td>ascii_3216（95×64 B）</td><td>8</td><td>星 火 嵌 入 式 开 发 板</td></tr>
+    </table>
+    <div class="cap">汉字表是<b>按本页文案裁剪</b>的：24 号 7 字正好凑成「版本:V1.0 设计:黄克亚」，32 号 8 字正好凑成板名。ASCII 13,300 B + 汉字 1,618 B = 14,918 B。</div>
+    <div class="cap" style="margin-top:10px">排版结果（复算）：<br>
+      标题行 26 字符 × 12 px = 312 px，起点 x=4 → 末字到 316 px，未越界；<br>
+      MCU 行起点 58，宽 204 px；底部行宽 312 px；<br>
+      32 号板名 8 字 × 32 px = 256 px，起于 32，止于 288，居中。</div>
+  </div>
+</div>
+
+<div class="card">
+<table>
+  <tr><th>构建结果（ARM GNU Toolchain 13.2，-O1，未开 --gc-sections）</th><th>字节</th><th>占比</th><th>说明</th></tr>
+  <tr><td>Flash 合计（.isr_vector + .text + .data 初值）</td><td>36,136 B（35.3 KB）</td><td>512 KB 的 6.9%</td><td>其中代码约 21 KB</td></tr>
+  <tr><td>字库常量（<code>lcd.o</code> 的 .rodata）</td><td>14,918 B（14.6 KB）</td><td>占 Flash 的 41%</td><td>与按表逐条核算的结果完全一致</td></tr>
+  <tr><td>RAM（.data 60 B + .bss 248 B）</td><td>308 B</td><td>128 KB 的 0.24%</td><td>无大缓冲、无动态分配，全部是句柄与计数变量</td></tr>
+</table>
+</div>
+<div class="cap">编译方式：本机 Arm GNU Toolchain 13.2 按工程原有源文件与 HAL 依赖重建（自带最小向量表与链接脚本，未改动工程文件），0 error、0 warning（<code>-Wall -Wextra</code> 仅报字库尾逗号与未用形参两类无害提示）。<b>Keil/ARMCC 的数值会略有差异</b>，此处用于确认「字库体积、代码规模、RAM 占用」三者量级。</div>
+
+<h2>07<span class="n">问题清单</span></h2>
+<p class="lead">按「会不会让功能失效」分级，每条给出可核对的代码位置。P0 是移植或换字就会踩到的坑，P1 是隐藏逻辑与死代码，P2 是整洁性。</p>
+
+<div class="card">
+<table>
+  <tr><th>级</th><th>位置</th><th>现象与证据</th><th>影响 / 建议</th></tr>
+
+  <tr><td><span class="tag p0">P0</span></td><td><code>lcdfont.h</code><br><code>lcd.c</code> 汉字函数</td>
+    <td>12/16 号汉字表各只有 1 个「中」；24 号 7 字、32 号 8 字，均为本页文案定制。绘制函数查不到字时 <code>continue</code> 静默跳过，不报错、不占位。</td>
+    <td>换任何一个汉字就是一块空白，且无任何提示。<b>把字库策略写进实验说明</b>：要么用取模软件补字，要么启用文件里已预留的 SPI Flash 字库分支。</td></tr>
+
+  <tr><td><span class="tag p0">P0</span></td><td><code>main.c</code><br><code>DsgShowNum / DsgShowTime</code></td>
+    <td>扫描节拍与亮度由 <code>for(i=0;i&lt;2000;i++);</code> 空循环承担，循环变量非 volatile、循环体无副作用。</td>
+    <td>当前 C 优化为 Level 1；一旦升到 Level 2/3，这类空循环可能被整体删除 —— 现象是多位只剩一位可见或全灭、号码滚动变成一闪而过。<b>建议改 SysTick 1 ms 中断做位切换</b>。</td></tr>
+
+  <tr><td><span class="tag p0">P0</span></td><td><code>lcd.h:55</code></td>
+    <td><code>LCD_BASE = 0x6C000000 | 0x7E</code>，只在 RS 接 A6 的硬件上成立（见第 03 节推导）。</td>
+    <td>照抄网上 <code>0x7FE</code>（A10 版）会白屏。<b>换板必须先核 RS 接线</b>，这是本工程最贵的一课。</td></tr>
+
+  <tr><td><span class="tag p1">P1</span></td><td><code>lcd.c</code> <code>LCD_ReadPoint</code></td>
+    <td>读 3 次（dummy / r / b），再用 <code>g = r &amp; 0xFF</code> 当绿色通道，随后 <code>(g&gt;&gt;10)&lt;&lt;5</code> 拼回 RGB565。</td>
+    <td>16 位并行读一次即得完整像素，这里的「拆两字节再重组」与总线宽度不匹配，取色会偏。<b>当前未被任何调用，属于未验证代码</b>；若要做触摸画板需先重写。</td></tr>
+
+  <tr><td><span class="tag p1">P1</span></td><td><code>main.c:49, 209</code></td>
+    <td><code>hour/minute/second</code> 初始化了 9:30:25，<code>DsgShowTime()</code> 也写好了，但主循环从未调用它。</td>
+    <td>「时间显示」功能实际不存在，只有静态变量。<b>正好可作为学生改造题</b>：接 SysTick 自增后调用 <code>DsgShowTime</code>。</td></tr>
+
+  <tr><td><span class="tag p1">P1</span></td><td><code>main.c</code> <code>DsgShowNum</code></td>
+    <td>段码被写死成 <code>0xFEC0 / 0xFDF9 / 0xFBA4 / 0xF7B0 / 0xEF99 / 0xDF92</code>，同时文件里又有 <code>smgduan[] / smgwei[]</code> 两套表。</td>
+    <td>两套编码并存，改显示内容要改两处；硬编码还掩盖了「共阳 0xC0=0」的推导过程。<b>建议统一走表</b>：<code>(smgwei[j]&lt;&lt;8)+smgduan[d]</code>。</td></tr>
+
+  <tr><td><span class="tag p1">P1</span></td><td><code>lcd.c</code> <code>LCD_SetCursor</code></td>
+    <td>只写 0x2A（列）与 0x2B（页），缺少 0x2C（写 GRAM）指令。</td>
+    <td>仅适合「读点前定位」，不能拿来连续写像素；<code>LCD_Address_Set</code> 才是完整版。函数名相近，易混用。</td></tr>
+
+  <tr><td><span class="tag p1">P1</span></td><td><code>lcd.c</code> <code>LCD_ShowString</code></td>
+    <td>字符绘制无边界检查（只有 <code>LCD_Print</code> 有 <code>x &gt; width-sizey/2</code> 返回）。清屏串 27 空格 × 12 px = 324 px &gt; 320 px。</td>
+    <td>越界部分依赖面板自动裁剪，不同屏可能回卷到下一行。<b>建议在 ShowChar 入口加统一裁剪</b>。</td></tr>
+
+  <tr><td><span class="tag p2">P2</span></td><td><code>lcd.c</code> 汉字函数</td>
+    <td>命中字后仍无条件 <code>continue</code>，没有 <code>break</code>，每次显示一个字都要扫完整个表。</td>
+    <td>8 字规模无感；扩到 GB2312 全字库（约 6,763 字）会明显拖慢整屏刷新。</td></tr>
+
+  <tr><td><span class="tag p2">P2</span></td><td><code>stm32f4xx_hal_conf.h</code><br>工程文件组</td>
+    <td><code>HAL_TIM / HAL_SPI</code> 模块宏被注释，但 <code>stm32f4xx_hal_tim.c / tim_ex.c</code> 仍编进工程。</td>
+    <td>条件编译后是空文件，只增加编译时间与工程噪音。<b>要么打开模块，要么移出文件组。</b></td></tr>
+
+  <tr><td><span class="tag p2">P2</span></td><td><code>main.c / lcd.c / lcd.h</code></td>
+    <td>源码为 GBK 编码（中文注释与字符串），<code>main.c</code> 第 110–112 行按 GBK 解码为「星火嵌入式开发板 / 版本:V1.0 设计:黄克亚」。</td>
+    <td>VS Code、Clang、arm-none-eabi-gcc 默认按 UTF-8 打开即乱码；且字库索引按 GB2312 字节匹配，<b>转码会连字库一起失效</b>。</td></tr>
+
+  <tr><td><span class="tag p2">P2</span></td><td><code>MDK-ARM/Template</code></td>
+    <td>输出目录为空，无 .axf / .hex / .map；本机无 Keil/ARMCC。</td>
+    <td>工程未用 Keil 构建过。本次分析改用 ARM GCC 13.2 复建并链接成功（见第 06 节末），但 ARMCC 下的代码生成与优化行为仍需在 Windows 上复核。</td></tr>
+
+  <tr><td><span class="tag p2">P2</span></td><td><code>lcd.h:46</code><br><code>main.c:71</code></td>
+    <td>背光 <code>LCD_LED PBout(15)</code> 被注释；<code>LCD_Clear</code> 的 <code>i</code> 实为列、<code>j</code> 实为行（结果正确但易误读）；main 里 <code>i/j/k/l</code> 四个循环变量无语义命名。</td>
+    <td>背光常亮无法做节能演示；未使用变量会产生编译警告；循环变量命名与语义相反，易误读。</td></tr>
+</table>
+</div>
+
+<h2>08<span class="n">可讲的教学切入点</span></h2>
+<div class="card">
+<ul>
+  <li><b>一条总线两个片选</b>：NE3 / NE4 分时复用 D0–D15，讲清「外设增加不等于引脚增加」，与 GPIO 软件模拟 8080 时序做速度对比（89 ns vs 微秒级）。</li>
+  <li><b>地址即命令</b>：A6 = 0/1 就是 RS，写一个地址等于发一条指令。这是理解「存储器映射外设」的最短路径。</li>
+  <li><b>16 位总线的左移一位</b>：为什么 HADDR[n+1] 驱动 FSMC_A[n]，为什么 <code>0x7E + 2</code> 恰好翻 A6 —— 可以让学生自己推一遍，再改错一次看白屏。</li>
+  <li><b>字模字节数公式</b>：12×12=24 B、16×16=32 B、24×24=72 B、32×32=128 B，对应 <code>(sizey/8 + (sizey%8?1:0))*sizey</code>；位展开是「字节→8 像素→换行」。</li>
+  <li><b>动态扫描的代价</b>：1/6 占空比换来 6 位共用 16 根线，代价是亮度与 CPU 占用；这也是「软延时不可靠」的最好反例。</li>
+</ul>
+</div>
+
+<h2>09<span class="n">改造实验建议</span></h2>
+<div class="card">
+<table>
+  <tr><th>#</th><th>改造</th><th>训练点</th><th>验收现象</th></tr>
+  <tr><td>1</td><td>用 SysTick 1 ms 中断做数码管位切换，删掉所有空循环</td><td>定时器节拍、中断与主循环解耦</td><td>亮度稳定，把优化等级从 Level 1 调到 Level 3 现象不变</td></tr>
+  <tr><td>2</td><td>接入 <code>DsgShowTime()</code>，用秒计数自增，显示 <b>HH.MM.SS</b></td><td>把死代码变成功能；共阳段码的 DP 位处理</td><td>时分之间小数点常亮，秒数进位正确</td></tr>
+  <tr><td>3</td><td>把 <code>DsgShowNum</code> 的硬编码段码换成 <code>smgduan / smgwei</code> 查表 + 一个显示缓冲区</td><td>查表法、缓冲区与扫描分离</td><td>改一个缓冲区数组即可改显示内容</td></tr>
+  <tr><td>4</td><td>给 LCD 做局部刷新：只重画变化区域，替代整屏 <code>LCD_Clear</code></td><td>窗口地址设置、GRAM 写入量</td><td>同一页面刷新时间从 76,800 次写降到几百次</td></tr>
+  <tr><td>5</td><td>补 3 个汉字到 32 号字库（取模 → 加入 <code>tfont32</code> → 编译）</td><td>字模结构与 GB2312 索引</td><td>新字能显示；顺序写错字节则显示为乱码块</td></tr>
+</table>
+</div>
+
+<h2>10<span class="n">本次分析的验证范围</span></h2>
+<div class="card">
+<div class="kv">
+  <div><span class="tag ok">已核对</span> 字库 4 张汉字表 + 4 张 ASCII 表的条目数与字节数</div>
+  <div><span class="tag ok">已核对</span> 字模方向（行优先）与 <code>LCD_ShowChinese*</code> 展开一致</div>
+  <div><span class="tag ok">已核对</span> 按 <code>main.c</code> 调用序列还原 320×240 画面，无缺字、无坐标越界</div>
+  <div><span class="tag ok">已核对</span> FSMC 地址、A6 翻转、片选与 21 根引脚</div>
+  <div><span class="tag ok">已核对</span> 时序周期换算、字库占用、清屏写入量</div>
+  <div><span class="tag ok">已核对</span> 段码与 <code>012345</code>、手机号窗口索引</div>
+</div>
+<div class="cap" style="margin-top:12px">
+  <b>已执行的真实验证：</b>用本机 ARM GNU Toolchain 13.2 对 7 个应用源文件与 15 个 HAL 源文件依次编译，全部 0 error；随后以最小向量表 + 链接脚本完成整机链接并生成 HEX，得到 Flash 35.3 KB、RAM 308 B、字库 14,918 B 三项实测值。<br>
+  <b>未执行：</b>Keil/ARMCC 构建（本机无 Keil）、烧写与真机运行、主循环实际帧时间测量、屏幕实拍比对。因此第 07 节的功能类风险（空循环被优化、汉字缺字）仍属静态推断，需上板复现确认。
+</div>
+</div>
+
+<div class="foot">
+  分析对象：<code>第07章/0701 DSGLCD</code>（STM32F407ZET6 + CubeMX + Keil MDK-ARM）　·　报告生成于 2026-11-05
+</div>
+
+</div>
+</body>
+</html>

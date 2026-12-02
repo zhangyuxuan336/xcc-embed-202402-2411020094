@@ -1,0 +1,226 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<title>STM32 温湿度监测</title>
+<style>
+  :root{
+    --bg:#070d1a; --panel:#0f1b2e; --panel2:#132139;
+    --line:#1d3352; --cyan:#22d3ee; --green:#34d399;
+    --amber:#fbbf24; --red:#f87171; --txt:#e6f1ff; --muted:#7d93b2;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{
+    background:radial-gradient(1200px 600px at 50% -10%,#10233d 0%,var(--bg) 60%);
+    color:var(--txt); font-family:-apple-system,"Segoe UI",Roboto,"Microsoft YaHei",sans-serif;
+    min-height:100vh; padding:18px 14px 40px;
+  }
+  .wrap{max-width:560px;margin:0 auto}
+  header{text-align:center;margin-bottom:18px}
+  header h1{font-size:19px;font-weight:600;letter-spacing:1px}
+  header h1 span{color:var(--cyan)}
+  header p{font-size:12px;color:var(--muted);margin-top:4px}
+
+  .card{
+    background:linear-gradient(160deg,var(--panel2),var(--panel));
+    border:1px solid var(--line); border-radius:16px; padding:18px;
+    margin-bottom:14px; box-shadow:0 8px 30px rgba(0,0,0,.35);
+  }
+  .status{
+    display:flex; align-items:center; justify-content:space-between;
+    font-size:14px;
+  }
+  .dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:8px;vertical-align:middle}
+  .badge{padding:6px 12px;border-radius:999px;font-weight:600;font-size:13px}
+  .s-ok{background:rgba(52,211,153,.15);color:var(--green)}
+  .s-error{background:rgba(251,191,36,.15);color:var(--amber)}
+  .s-stale{background:rgba(248,113,113,.15);color:var(--red)}
+  .s-disconnected{background:rgba(248,113,113,.15);color:var(--red)}
+  .s-waiting{background:rgba(125,147,178,.15);color:var(--muted)}
+  .dot.ok{background:var(--green);box-shadow:0 0 10px var(--green)}
+  .dot.error{background:var(--amber);box-shadow:0 0 10px var(--amber)}
+  .dot.stale,.dot.disconnected{background:var(--red);box-shadow:0 0 10px var(--red)}
+  .dot.waiting{background:var(--muted)}
+
+  .metrics{display:flex;gap:14px}
+  .metric{flex:1;text-align:center}
+  .metric .label{font-size:13px;color:var(--muted);margin-bottom:6px}
+  .metric .value{font-size:56px;font-weight:700;line-height:1;letter-spacing:-2px}
+  .metric .unit{font-size:16px;font-weight:500;margin-left:2px;color:var(--muted)}
+  .temp .value{color:var(--cyan);text-shadow:0 0 22px rgba(34,211,238,.35)}
+  .humi .value{color:var(--green);text-shadow:0 0 22px rgba(52,211,153,.35)}
+
+  .meta{font-size:12px;color:var(--muted);line-height:1.9;margin-top:14px;
+        border-top:1px dashed var(--line);padding-top:12px}
+  .meta b{color:#b9cdf0;font-weight:500}
+
+  canvas{width:100%;height:150px;display:block;margin-top:6px}
+  .legend{font-size:11px;color:var(--muted);display:flex;gap:16px;justify-content:center;margin-top:6px}
+  .legend i{display:inline-block;width:8px;height:8px;border-radius:2px;margin-right:5px}
+
+  button{
+    width:100%;padding:14px;border:none;border-radius:12px;
+    background:linear-gradient(90deg,#0891b2,#22d3ee);color:#04202b;
+    font-size:16px;font-weight:700;cursor:pointer;letter-spacing:1px;
+  }
+  button:active{transform:scale(.98)}
+  button:disabled{opacity:.5;cursor:not-allowed}
+  .syncmsg{text-align:center;font-size:13px;color:var(--muted);margin-top:10px;min-height:18px}
+  .syncmsg.ok{color:var(--green)}
+  .syncmsg.fail{color:var(--red)}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>STM32 <span>温湿度监测</span></h1>
+    <p>USART1 → USB串口 → PC网关 → HTTP</p>
+  </header>
+
+  <div class="card">
+    <div class="status">
+      <span><span id="dot" class="dot waiting"></span><span id="statusText" class="badge s-waiting">等待数据</span></span>
+      <span style="font-size:12px;color:var(--muted)">采样 2s · 过期 7s</span>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="metrics">
+      <div class="metric temp">
+        <div class="label">温度 TEMPERATURE</div>
+        <div><span class="value" id="temp">--.-</span><span class="unit">°C</span></div>
+      </div>
+      <div class="metric humi">
+        <div class="label">湿度 HUMIDITY</div>
+        <div><span class="value" id="humi">--.-</span><span class="unit">%</span></div>
+      </div>
+    </div>
+    <div class="meta">
+      数据时间(设备)：<b id="devtime">--</b><br>
+      接收时间(电脑)：<b id="recvtime">--</b><br>
+      串口：<b id="port">--</b>　样本数：<b id="samples">0</b>
+    </div>
+  </div>
+
+  <div class="card">
+    <canvas id="chart" width="520" height="150"></canvas>
+    <div class="legend">
+      <span><i style="background:#22d3ee"></i>温度</span>
+      <span><i style="background:#34d399"></i>湿度</span>
+    </div>
+  </div>
+
+  <div class="card">
+    <button id="syncBtn" onclick="doSync()">校时（使用电脑时间）</button>
+    <div class="syncmsg" id="syncMsg">点击后下发 0xFF + 7字节日期时间</div>
+  </div>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+let lastSyncId = null;
+
+function fmtOneLine(t, h){
+  $('temp').textContent = (t==null) ? '--.-' : t.toFixed(1);
+  $('humi').textContent = (h==null) ? '--.-' : h.toFixed(1);
+}
+
+function drawChart(history){
+  const cv = $('chart'), ctx = cv.getContext('2d');
+  const W = cv.width, H = cv.height;
+  ctx.clearRect(0,0,W,H);
+  ctx.strokeStyle = '#1d3352'; ctx.lineWidth = 1;
+  for(let i=1;i<5;i++){ ctx.beginPath();ctx.moveTo(0,H*i/5);ctx.lineTo(W,H*i/5);ctx.stroke(); }
+  const data = history.slice(-60);
+  if(data.length < 2) return;
+  const vals = data.flatMap(d=>[d.temp,d.humi]);
+  let lo = Math.min(...vals)-1, hi = Math.max(...vals)+1;
+  if(hi-lo < 4){ hi = lo+4; }
+  function y(v){ return H - ((v-lo)/(hi-lo))*H; }
+  function line(key,color){
+    ctx.beginPath(); ctx.strokeStyle=color; ctx.lineWidth=2;
+    data.forEach((d,i)=>{
+      const x = W*i/(data.length-1);
+      const yy = y(d[key]);
+      if(i===0) ctx.moveTo(x,yy); else ctx.lineTo(x,yy);
+    });
+    ctx.stroke();
+  }
+  line('temp','#22d3ee');
+  line('humi','#34d399');
+}
+
+async function refresh(){
+  try{
+    const r = await fetch('/api/data?t='+Date.now(), {cache:'no-store'});
+    const d = await r.json();
+
+    // 状态
+    $('dot').className = 'dot ' + d.status;
+    $('statusText').className = 'badge s-' + d.status;
+    $('statusText').textContent = d.status_text;
+
+    // 数值: 异常/过期/断开时仍显示旧值(保留), 但状态区已明确标出
+    const s = d.sample;
+    fmtOneLine(s ? s.temp : null, s ? s.humi : null);
+
+    $('devtime').textContent = s ? s.device_time : '--';
+    $('recvtime').textContent = d.receive_time || '--';
+    $('port').textContent = d.info.port || '--';
+    $('samples').textContent = d.info.env_count || 0;
+
+    drawChart(d.history || []);
+  }catch(e){
+    $('statusText').className = 'badge s-disconnected';
+    $('statusText').textContent = '服务不可用';
+    $('dot').className = 'dot disconnected';
+  }
+}
+
+async function doSync(){
+  const btn = $('syncBtn'), msg = $('syncMsg');
+  btn.disabled = true;
+  msg.className = 'syncmsg';
+  msg.textContent = '已排队, 等待设备确认…';
+  try{
+    const r = await fetch('/api/sync', {method:'POST'});
+    const j = await r.json();
+    lastSyncId = j.id;
+    // 轮询结果, 每 400ms 一次, 最多 10s
+    let waited = 0;
+    const timer = setInterval(async ()=>{
+      waited += 400;
+      try{
+        const q = await fetch('/api/sync/result?id='+lastSyncId+'&t='+Date.now(), {cache:'no-store'});
+        const res = await q.json();
+        if(res.state === 'done'){
+          clearInterval(timer);
+          btn.disabled = false;
+          if(res.result.result === 'OK'){
+            msg.className = 'syncmsg ok';
+            msg.textContent = '校时成功 ✓ ' + res.result.detail;
+          }else{
+            msg.className = 'syncmsg fail';
+            msg.textContent = '校时失败/被拒绝 ✗ ' + res.result.detail;
+          }
+        }else if(waited > 10000){
+          clearInterval(timer);
+          btn.disabled = false;
+          msg.className = 'syncmsg fail';
+          msg.textContent = '超时未收到设备确认(202 仅表示已排队)';
+        }
+      }catch(e){}
+    }, 400);
+  }catch(e){
+    btn.disabled = false;
+    msg.className = 'syncmsg fail';
+    msg.textContent = '服务不可用, 校时请求未发出';
+  }
+}
+
+setInterval(refresh, 1000);
+refresh();
+</script>
+</body>
+</html>
